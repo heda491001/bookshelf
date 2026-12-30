@@ -38,14 +38,16 @@
 
 ## 整体约束
 
-- 后端 Python，前端网页，手机优先，部署在 GCP。
+- 后端 Python，前端网页，手机优先。
+- 本地在 Docker 里开发，线上部署到 Cloud Run，分测试和正式两套环境。详见 [architecture.md](architecture.md)。
 - 登录使用 GCP 的 IAP，网站自己不管理密码。
+- 数据库使用 Firestore。
 - 界面支持中文、日语、英语；收藏数据按实物原文保存。
 - 第 1 阶段必须联网使用。
 - 现有收藏规模约 300～1000 件。
 
 ## 待确认
 
-- 前后端框架、数据库、GCP 具体服务、每月预算
-- E2E 测试工具、测试细则
-- 数据库的备份方式
+- 前后端框架、每月预算，见 [architecture.md](architecture.md)
+- 测试的剩余细节，见 [testing.md](testing.md)
+- 是否启用数据库的定时备份
