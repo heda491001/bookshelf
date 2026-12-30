@@ -5,12 +5,24 @@
 ## 整体结构
 
 ```
-手机浏览器 → IAP（登录）→ Cloud Run（一个容器：前端页面 + Python 后端）→ Firestore
+手机浏览器 → IAP（登录）→ Cloud Run（一个容器：Vue 页面 + FastAPI）→ Firestore
 ```
 
 - IAP 直接开在 Cloud Run 上，不需要负载均衡器。
 - 后端验证 IAP 的签名，取得登录者的邮箱，再对应到账号。读写数据时始终限定在该账号内。
-- 前端和后端放在同一个容器里，只部署一个服务。**【待确认】**
+- 前端和后端放在同一个容器里，只部署一个服务。构建镜像时先用 Vite 生成前端的静态文件，再由 FastAPI 提供页面和接口。
+
+## 技术选型
+
+| 部分 | 使用 |
+|---|---|
+| 前端 | Vue、TypeScript、Vite |
+| 后端 | Python、FastAPI |
+| 数据库 | Firestore 标准版 |
+| 代码级测试 | 后端用 pytest，前端用 Vitest 和 Vue Test Utils **【待确认】** |
+| E2E 测试 | Playwright |
+
+具体版本在搭建时确定。所有依赖在安装前先列给用户确认。Node.js 和 Python 都在 Docker 里运行，不依赖电脑上安装的版本。
 
 ## 环境
 
@@ -43,8 +55,8 @@
 使用 Firestore 标准版。
 
 - **自定义字段**：文档没有固定字段，适合保存用户自定义的内容。
-- **搜索**：标准版的查询运算符里没有部分匹配。做法是读出当前账号的条目，由程序统一大小写和全角半角后再筛选。每个账号约 300～1000 条，数量上可行。
-- **控制读取次数**：每读一条文档算一次。1000 条全部读一遍就是 1000 次，每天的免费额度约够 50 遍。所以不能每输入一个字就重新读取，需要缓存，具体做法在设计阶段定。
+- **搜索**：标准版的查询运算符里没有部分匹配。设想的做法是打开网站时，由后端读出当前账号的条目交给前端，之后在手机上统一大小写和全角半角并筛选。这样边输入边出结果，也不用每次都读数据库。每个账号约 300～1000 条，数量上可行。细节在设计阶段定。
+- **控制读取次数**：每读一条文档算一次。1000 条全部读一遍就是 1000 次，每天的免费额度约够 50 遍。所以不能每输入一个字就重新读取，也要避免每次打开都全部重读，具体做法在设计阶段定。
 - **索引**：模拟器不检查复合索引，本地通过不代表线上能用，新增或修改的查询必须在测试环境确认。
 - **备份**：可设每天或每周的定时备份，最长保留 14 周，存储另收费。正式环境是否启用：**【待确认】**，推荐启用。
 
@@ -92,7 +104,6 @@ GitHub Actions 通过 Workload Identity Federation 登录 GCP，不保存长期�
 ## 待确认
 
 - 能否按数据库限制服务账号的权限
-- 前后端框架，前后端是否放在同一个容器
 - 正式数据的定期备份方式
 - 每月预算
 
@@ -103,4 +114,5 @@ GitHub Actions 通过 Workload Identity Federation 登录 GCP，不保存长期�
 - [Cloud Run 定价](https://cloud.google.com/run/pricing)、[Cloud SQL 定价](https://cloud.google.com/sql/pricing)、[Artifact Registry 定价](https://cloud.google.com/artifact-registry/pricing)、[Secret Manager 定价](https://cloud.google.com/secret-manager/pricing)、[IAP 定价](https://cloud.google.com/iap/pricing)
 - [Firestore 定价](https://cloud.google.com/firestore/pricing)、[额度](https://docs.cloud.google.com/firestore/quotas)、[查询](https://docs.cloud.google.com/firestore/docs/query-data/queries)、[模拟器](https://docs.cloud.google.com/firestore/docs/emulator)、[备份](https://docs.cloud.google.com/firestore/docs/backups)
 - 比较时参考：[Neon 方案](https://neon.com/docs/introduction/plans)、[Neon 地区](https://neon.com/docs/introduction/regions)
+- [FastAPI 提供前端页面](https://fastapi.tiangolo.com/tutorial/frontend/)、[Vue 测试](https://vuejs.org/guide/scaling-up/testing.html)
 - [GitHub Actions 费用](https://docs.github.com/en/billing/concepts/product-billing/github-actions)、[google-github-actions/auth](https://github.com/google-github-actions/auth)

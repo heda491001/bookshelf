@@ -38,7 +38,7 @@
 
 ## 整体约束
 
-- 后端 Python，前端网页，手机优先。
+- 后端用 FastAPI，前端用 Vue + TypeScript，手机优先。
 - 本地在 Docker 里开发，线上部署到 Cloud Run，分测试和正式两套环境。详见 [architecture.md](architecture.md)。
 - 登录使用 GCP 的 IAP，网站自己不管理密码。
 - 数据库使用 Firestore。
@@ -48,6 +48,6 @@
 
 ## 待确认
 
-- 前后端框架、每月预算，见 [architecture.md](architecture.md)
+- 每月预算等，见 [architecture.md](architecture.md)
 - 测试的剩余细节，见 [testing.md](testing.md)
 - 是否启用数据库的定时备份
