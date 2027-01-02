@@ -6,12 +6,14 @@
 
 ## 当前状态
 
-尚未开始写代码。技术栈搭好后，在这里补上安装、启动、测试、lint 的实际命令。
+尚未开始写代码。命令的设计见 [docs/development.md](docs/development.md)，搭建并实际运行过之后，在这里补上用法。
 
 ## 文档
 
 - [docs/overview.md](docs/overview.md)：整体设计，写系统现在是什么样
 - [docs/architecture.md](docs/architecture.md)：系统架构、环境、费用和部署流程
+- [docs/development.md](docs/development.md)：本地开发环境、目录结构和命令
+- [docs/data-model.md](docs/data-model.md)：数据怎么存、用途清单、读写次数
 - [docs/testing.md](docs/testing.md)：测试方案
 - [docs/decisions.md](docs/decisions.md)：决定记录，写定了什么、为什么
 - `docs/features/<feature>/`：各功能的需求、设计和 E2E 流程
@@ -50,7 +52,6 @@
 
 - 每月预算
 - 条形码的数据来源、图像识别的实现方法
-- 代码级测试的工具
 
 ## 开发流程
 
@@ -64,7 +65,7 @@ docs/features/<feature>/
 ```
 
 - 需求变了，先改 `requirements.md`，再同步设计、测试和代码，不能只改代码。
-- 目录结构和格式是初稿，测试方案讨论后可以调整。
+- `e2e.md` 的写法见 [docs/testing.md](docs/testing.md)。
 
 完整的测试方案见 [docs/testing.md](docs/testing.md)。
 
@@ -76,14 +77,14 @@ docs/features/<feature>/
 
 ### 浏览器 E2E 测试
 
-- 每个 feature 都要有覆盖全流程的浏览器测试，依据是 `requirements.md`，每条验收条件至少对应一个步骤。
+- 每个 feature 都要有覆盖全流程的浏览器测试，依据是 `requirements.md`，每条验收条件至少对应一个步骤；没法用 E2E 测的，要写明理由。
 - AI 按 `e2e.md` 写成固定的 Playwright 测试代码，平时反复运行这份代码，不临场发挥。步骤和预期结果要写得具体。
 - E2E 通过后，AI 再用内置浏览器按 iPhone 屏幕大小把改动涉及的流程操作一遍，报告看到的问题。
 - 只用测试账号和测试数据。
 
 ### 完成的标准
 
-代码级测试全部通过、E2E 全部通过、AI 实际操作过、相关文档已同步。没跑或没通过的，要如实说明；不能为了通过而删除、跳过测试或放宽断言。
+格式、类型和翻译检查通过，代码级测试和 E2E 全部通过，没有漏测的验收条件，AI 实际操作过、相关文档已同步。没跑或没通过的，要如实说明；不能为了通过而删除、跳过测试或放宽断言。
 
 改动影响到别的功能或页面，或出现预期之外的变化时，先通知用户，确认后再改。
 
