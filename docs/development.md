@@ -63,7 +63,7 @@ bookshelf/
 | 结束后 | 停止后清空，不保留 | 测试结束后继续运行并保留数据，方便查失败原因；下次运行前或 `down` 时清空 |
 | 手动清空 | `reset` | 不需要 |
 
-两者使用同一套虚构数据，见 [testing.md](testing.md)。`test` 和 `e2e` 共用测试用模拟器，不能同时运行，否则会互相清空数据。
+两者使用同一套虚构数据，见 [testing.md](testing.md)。清空后都要先写入数据结构的版本号，见 [data-model.md](data-model.md)。`test` 和 `e2e` 共用测试用模拟器，不能同时运行，否则会互相清空数据。
 
 ### 防止测试误连、误清开发数据
 
@@ -147,6 +147,7 @@ AI 依次运行 `check`、`test`、`ac`、`e2e`，有一项没通过就不创建
 | `FIRESTORE_DATABASE` | 数据库名 | `(default)` | `(default)` |
 | `FIRESTORE_EMULATOR_HOST` | 模拟器地址，设置后 Python 客户端自动连接模拟器，不需要密钥 | 开发用模拟器 | 测试用模拟器 |
 | `IAP_AUDIENCE` | 验证 IAP 签名时核对的服务标识 | 不设置 | 不设置 |
+| `ADMIN_EMAIL` | 管理员的邮箱，见 [data-model.md](data-model.md)。真实值只写在线上的部署设置里，不写进仓库 | 虚构的邮箱 | 虚构的邮箱 |
 | `PORT` | 网站监听的端口，线上由 Cloud Run 设置 | 搭建时定 | 搭建时定 |
 
 ### 启动时的检查

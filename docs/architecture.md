@@ -112,6 +112,7 @@ GitHub Actions 通过 Workload Identity Federation 登录 GCP，不保存长期�
 - 能否按数据库限制服务账号的权限
 - 正式数据的定期备份方式
 - 每月预算
+- 全新的线上数据库第一次怎么写入版本号，见 [data-model.md](data-model.md)
 
 ## 资料来源
 
