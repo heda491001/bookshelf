@@ -32,8 +32,8 @@
 | feature | 内容 | 需求 |
 |---|---|---|
 | accounts | 登录、开账号、数据隔离 | [requirements](features/accounts/requirements.md)、[design](features/accounts/design.md)、[e2e](features/accounts/e2e.md) |
-| item-types | 自定义类型和字段、模板 | [requirements](features/item-types/requirements.md)、[模板文件](features/item-types/templates.md) |
-| collection | 搜索、添加、成套管理、想买清单、导出 | [requirements](features/collection/requirements.md) |
+| item-types | 自定义类型和字段、模板 | [requirements](features/item-types/requirements.md)、[design](features/item-types/design.md)、[e2e](features/item-types/e2e.md)、[模板文件](features/item-types/templates.md) |
+| collection | 搜索、添加、成套管理、想买清单、导出 | [requirements](features/collection/requirements.md)、[design](features/collection/design.md)、[e2e](features/collection/e2e.md) |
 
 第 2 阶段（扫条形码、封面图）和第 3 阶段（AI 录入：拍封面识别、自动查资料填好、拍书脊批量识别）到时再各建目录。
 
@@ -51,5 +51,4 @@
 
 ## 待确认
 
-- 状态的三语叫法，见 [ui.md](ui.md)
 - 条形码的数据来源、图像识别和自动查资料的实现方法，做到那个阶段再定
