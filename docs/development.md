@@ -48,6 +48,8 @@ bookshelf/
 ├─ frontend/       # Vue
 │  └─ src/         # 前端代码级测试放在代码旁边
 ├─ e2e/            # Playwright 测试
+├─ starter-templates/  # 模板文件，由用户导入，程序不带
+├─ infra/          # Terraform，分 base 和 app 两层
 ├─ scripts/        # 命令脚本
 ├─ docs/
 ├─ Dockerfile      # 本地和线上共用
@@ -63,7 +65,7 @@ bookshelf/
 | 结束后 | 停止后清空，不保留 | 测试结束后继续运行并保留数据，方便查失败原因；下次运行前或 `down` 时清空 |
 | 手动清空 | `reset` | 不需要 |
 
-两者使用同一套虚构数据，见 [testing.md](testing.md)。清空后都要先写入数据结构的版本号，见 [data-model.md](data-model.md)。`test` 和 `e2e` 共用测试用模拟器，不能同时运行，否则会互相清空数据。
+两者使用同一套虚构数据，见 [testing.md](testing.md)。清空后都要先写入数据结构的版本号，见 [data-model.md](data-model.md)。写入虚构数据时，先用导入程序读入五个模板文件。`test` 和 `e2e` 共用测试用模拟器，不能同时运行，否则会互相清空数据。
 
 ### 防止测试误连、误清开发数据
 
@@ -74,14 +76,14 @@ bookshelf/
 
 ## 模拟登录
 
-- 本地有一个选人页面，列出虚构账号，点一下就切换。
-- 自动测试直接在每个请求里写明模拟账号，不经过选人页面。
+- 本地有一个选人页面，列出虚构账号，点一下就切换，选择存在 cookie `mock_user` 里。另有“退出登录”，用来试登录失效。
+- 自动测试直接在每个请求里用请求头 `X-Mock-User` 写明模拟账号，不经过选人页面。
 
 模拟登录只有同时满足以下三条才启用：
 
 1. 环境明确写着“本地”。
 2. 连接的是 Firestore 模拟器。
-3. 不在 Cloud Run 上运行（Cloud Run 会自动设置 `K_SERVICE`，用它判断）。
+3. 不在 Cloud Run 上运行。服务会自动设置 `K_SERVICE`，作业会自动设置 `CLOUD_RUN_JOB`，有任何一个就算在 Cloud Run 上。
 
 打开了模拟登录但缺少任何一条，或者没有写明环境，程序都拒绝启动。这些检查必须有代码级测试。
 
@@ -105,13 +107,15 @@ Playwright 的镜像和 npm 包必须是同一个版本，否则找不到浏览�
 | `down` | 全部停止，包括测试用模拟器 |
 | `logs` | 查看运行记录 |
 | `reset` | 清空开发用模拟器，重新写入虚构数据 |
+| `import-template <文件>` | 把模板文件导入本地的网站。只用于本地，线上在页面上导入 |
+| `seed-bulk` | 写入大量数据的账号，用来试滚动和搜索，见 [test-data.md](test-data.md#大量数据) |
 | `test` | 运行全部代码级测试，显示覆盖率 |
 | `test <文件或目录>` | 只运行相关的代码级测试 |
 | `e2e` | 按线上方式构建镜像，运行全部自动 E2E，含截图对比 |
 | `e2e <feature>` | 同上，只运行一个功能，如 `e2e collection` |
 | `e2e-update <feature>` | 更新一个功能的标准截图。什么时候可以更新，见 [testing.md](testing.md) |
 | `ac` | 检查有没有漏测的验收条件 |
-| `check` | 检查格式、类型、三种语言的翻译是否齐全 |
+| `check` | 检查格式、类型、三种语言的翻译是否齐全（包括每个错误代码），前端的接口类型文件是不是最新，以及 Terraform 的格式和写法 |
 | `prod` | 按线上方式构建并在本地运行，连接开发用模拟器 |
 
 - 命令名是初稿，搭建时可以调整。对应的 `docker compose` 命令在搭建并实际运行过之后写进来，在 Mac 上可以照着运行；需要时再补 Mac 版脚本。
@@ -147,7 +151,7 @@ AI 依次运行 `check`、`test`、`ac`、`e2e`，有一项没通过就不创建
 | `FIRESTORE_DATABASE` | 数据库名 | `(default)` | `(default)` |
 | `FIRESTORE_EMULATOR_HOST` | 模拟器地址，设置后 Python 客户端自动连接模拟器，不需要密钥 | 开发用模拟器 | 测试用模拟器 |
 | `IAP_AUDIENCE` | 验证 IAP 签名时核对的服务标识 | 不设置 | 不设置 |
-| `ADMIN_EMAIL` | 管理员的邮箱，见 [data-model.md](data-model.md)。真实值只写在线上的部署设置里，不写进仓库 | 虚构的邮箱 | 虚构的邮箱 |
+| `ADMIN_EMAIL` | 管理员的邮箱，见 [data-model.md](data-model.md)。线上的值来自 Secret Manager，不写进仓库 | 虚构的邮箱 | 虚构的邮箱 |
 | `PORT` | 网站监听的端口，线上由 Cloud Run 设置 | 搭建时定 | 搭建时定 |
 
 ### 启动时的检查
@@ -162,7 +166,7 @@ AI 依次运行 `check`、`test`、`ac`、`e2e`，有一项没通过就不创建
 
 `test` 指线上的测试环境。本地运行自动测试时，`APP_ENV` 仍是 `local`。
 
-测试数据库的名字在创建时确定。
+测试数据库的名字是 `bookshelf-test`。线上没写 `IAP_AUDIENCE` 也拒绝启动。
 
 ## Windows 上的注意点
 
@@ -175,7 +179,8 @@ AI 依次运行 `check`、`test`、`ac`、`e2e`，有一项没通过就不创建
 
 ## 搭建时要确认的事
 
-- 使用的镜像：Python、Node.js、uv、Playwright、Google Cloud CLI（含模拟器）。使用前列出名称、来源和理由，得到用户同意。
+- `.gitignore` 要包含 Terraform 的本地文件和状态文件。
+- 使用的镜像：Python、Node.js、uv、Playwright、Google Cloud CLI（含模拟器）、Terraform。使用前列出名称、来源和理由，得到用户同意。
 - 模拟器镜像：计划使用 Google Cloud CLI 官方镜像的 `<版本>-emulators` 标签，固定版本。Google 会自动清理一年以上的旧版本，所以要定期更新。
 - 模拟器需要的 Java：592.0.0 起要求 Java 25 以上，官方镜像的构建文件安装的正是 Java 25，所以不受影响。模拟器说明页仍写着 Java 21，是旧内容。选定版本后，实际启动一次确认。
 - 挂载 Windows 文件夹时，Vite 的自动重新构建和后端的自动重启是否都能正常工作。查到的文档没有写明 `vite build --watch` 如何设置定时检查。

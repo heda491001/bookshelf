@@ -2,7 +2,7 @@
 
 状态：初稿，命令还没有实际运行过，首次搭建时验证并更正。
 
-Terraform 只建空的 Secret，不写也不读里面的值。值由用户按本手册填写和更新，**不写进仓库、PR、聊天或截图**。整体设计见 [deployment.md](../deployment.md)。
+Terraform 只建空的 Secret，不写也不读里面的值。值由用户按本手册填写和更新，**不写进仓库、PR、聊天或截图**。整体设计见 [infrastructure.md](../infrastructure.md) 和 [deployment.md](../deployment.md)。
 
 ## 一共有哪些
 
