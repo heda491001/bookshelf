@@ -36,7 +36,8 @@ types/T1:
     - { id: series,       displayName: { zh: 系列, ja: シリーズ, en: Series },
         format: text, purpose: set, duplicateCheck: true }
     - { id: volume,       displayName: { zh: 卷号, ja: 巻数, en: Volume },
-        format: number, purpose: number, duplicateCheck: true, showInList: true }
+        format: number, purpose: number, duplicateCheck: true, showInList: true,
+        numberWords: [第, 巻, 卷, 話, 话, 冊, 册, 集] }
     - { id: edition,      displayName: { zh: 版本, ja: 版, en: Edition },
         format: select, duplicateCheck: true, showInList: true, default: standard,
         options: [{ id: standard, displayName: { zh: 普通版, ja: 通常版, en: Standard } },
@@ -169,6 +170,7 @@ items/I30:
 | duplicateCheck | 参加查重 |
 | showInList | 在列表里显示，写在名字下面的小字里。套内编号和套内名称打开时，改为接在名字后面 |
 | purpose | 用途（类型-6） |
+| numberWords | 编号前后常带的字，搜索时忽略，如“第”“巻”。只有套内编号能设，最多 20 个，每个最多 20 字（类型-34） |
 | options | 单选、多选的选项，每个有编号、显示名、是否已删除。先后就是列表里的顺序，用户可以调整 |
 | fields | 组里的字段，只有组才有 |
 | hiddenAt | 隐藏的时间；没有表示正常显示 |
@@ -506,7 +508,7 @@ catalog/C1:
 
 - 输入里的空格用来分开多个词，每个词都要匹配上，可以分别匹配在不同的字段里。例：“星空 3”找到《星空食堂》第 3 卷。
 - 词是纯数字时，编号里包含它就算匹配，正好相同的排在最前面，所以“3”不会先出现第 13 卷。
-- **没打空格时**：先按原样找；一条都没有，再把末尾的数字拆开找，并忽略“第、卷、巻、話、话、册、冊、集”。例：“星空食堂3巻”当作“星空食堂 3”。书名本身以数字结尾的，按原样就先找到了。
+- **没打空格时**：先按原样找；一条都没有，再把末尾的数字拆开找，数字前后是这个类型 `numberWords` 里的字时忽略。例：漫画设了“巻”，“星空食堂3巻”就当作“星空食堂 3”。每个类型按自己的设定拆，没有套内编号的类型不拆。程序里没有固定的词表。书名本身以数字结尾的，按原样就先找到了。
 - **只符合一部分**：仍没有一条符合全部的词时，写明没有，再列出至少有一个词靠名称或别名匹配上的。例：“星空 8”列出《星空食堂》整套，可以直接加上第 8 卷。只有一个词时不做。
 - 结果分三档排列，同一档里最近修改的在前：
   1. 标题、套名、整套的别名、别名用途的字段
@@ -675,6 +677,7 @@ JSON 文件，字段的写法与类型文档完全相同，导入时不用转换
 | 账号-13、14、15、16、17 | 不影响数据怎么存。有效期见“账号”，其余见 [accounts 的设计](features/accounts/design.md) |
 | 类型-1、2、3、6、7、16、17、30、31 | 类型和字段、用途清单 |
 | 类型-27 | 用途清单 |
+| 类型-34 | 类型和字段的 `numberWords`、怎么匹配 |
 | 类型-4、24 | 必填、默认值 |
 | 类型-5 | 隔离怎么保证 |
 | 类型-12、21 | 隐藏和彻底删除字段 |
