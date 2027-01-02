@@ -1,6 +1,6 @@
 # 本地开发环境
 
-状态：设计完成，还没有代码。变量名和 `docker compose` 命令是初稿，搭建时验证。
+状态：设计完成，还没有代码。变量名和命令名是初稿，搭建时验证。
 
 测试怎么写、测试数据怎么组织，见 [testing.md](testing.md)；线上环境见 [architecture.md](architecture.md)。
 
@@ -14,17 +14,22 @@
 
 | 容器 | 做什么 | 什么时候运行 |
 |---|---|---|
-| 网站 | FastAPI 同时提供页面和接口；代码级测试也在这里运行 | 平时开发、代码级测试 |
-| 网站（线上方式） | 同一个 Dockerfile 构建，不挂载代码 | 运行 `e2e` 或 `prod` 时 |
-| Firestore 模拟器 | 本地数据库，开发和测试共用一个 | 平时开发、测试 |
-| E2E | Playwright 官方镜像，里面有测试用的浏览器 | 只在运行自动 E2E 时 |
+| 网站 | FastAPI 同时提供页面和接口，挂载本地代码 | 平时开发 |
+| 开发用模拟器 | 平时试用网站时的 Firestore | 平时开发、`prod` |
+| 代码级测试 | 与“网站”用同一个镜像，运行 pytest 和 Vitest | `test`、PR |
+| 测试用模拟器 | 代码级测试和 E2E 专用的 Firestore | `test`、`e2e`、PR |
+| 网站（线上方式） | 按线上方式构建，不挂载代码 | `e2e`、`prod` |
+| E2E | Playwright 官方镜像，里面有测试用的浏览器 | `e2e` |
 
 ```
-平时：电脑上的浏览器（手动测试、AI 实际操作）→ 网站 → Firestore 模拟器
-自动测试：E2E 容器 → 网站（线上方式）→ Firestore 模拟器
+开发网络：电脑上的浏览器（手动测试、AI 实际操作）→ 网站 → 开发用模拟器
+
+测试网络：代码级测试 ──────────────→ 测试用模拟器
+          E2E → 网站（线上方式）──→ 测试用模拟器
 ```
 
-- 容器之间用 Docker 内部网络连接。对电脑只开放到 `127.0.0.1`，同一网络里的其他设备不能访问。
+- 开发和测试是两个互不相通的 Docker 内部网络。运行 `prod` 时，“网站（线上方式）”另起一个，放在开发网络里。
+- 只有网站对电脑开放端口，而且只开放到 `127.0.0.1`，同一网络里的其他设备不能访问。测试网络里的容器都不开放端口。
 - 自动 E2E 不直接在电脑上运行：会要求在电脑上安装 Node.js 和浏览器，Windows 10 也不在 Playwright 列出的支持范围内，而且换了系统，截图会有差别。
 
 ## 平时开发
@@ -52,8 +57,20 @@ bookshelf/
 
 ## 本地数据
 
-- Firestore 模拟器关闭后数据清空，不保留。每次启动时自动写入同一套虚构数据。
-- 平时开发和测试共用一个模拟器。测试开始前会清空它，所以平时手动录入的内容也会被清掉；测试命令结束后重新写入虚构数据。
+| | 开发用模拟器 | 测试用模拟器 |
+|---|---|---|
+| 开始时 | 启动时自动写入虚构数据 | 每次运行测试前清空，数据由各个测试自己准备 |
+| 结束后 | 停止后清空，不保留 | 测试结束后继续运行并保留数据，方便查失败原因；下次运行前或 `down` 时清空 |
+| 手动清空 | `reset` | 不需要 |
+
+两者使用同一套虚构数据，见 [testing.md](testing.md)。`test` 和 `e2e` 共用测试用模拟器，不能同时运行，否则会互相清空数据。
+
+### 防止测试误连、误清开发数据
+
+1. **网络隔开**：测试用的容器只接入测试网络，连不到开发用模拟器。
+2. **项目 ID 不同**：两个模拟器使用不同的虚构项目 ID。
+3. **清空前检查**：测试的清空程序先核对模拟器地址和项目 ID，必须都是测试专用的，否则报错停止，不清空。这项检查要有代码级测试。
+4. **单独启动测试容器**：测试不在正在运行的网站容器里执行，避免沿用它的数据库设置。
 
 ## 模拟登录
 
@@ -74,24 +91,42 @@ bookshelf/
 |---|---|---|
 | 后端 | Python 3.14 | uv，版本锁定在 `uv.lock` |
 | 前端 | Node.js 26 | npm，版本锁定在 `package-lock.json` |
+| E2E | Playwright | npm，版本锁定在 `e2e/` 的 `package-lock.json` |
+
+Playwright 的镜像和 npm 包必须是同一个版本，否则找不到浏览器。两处都写明确的版本号，升级时一起改，并重新确认标准截图。`e2e` 运行前先核对，不一致就报错。
 
 ## 命令
 
 用一个 PowerShell 脚本 `scripts/dev.ps1`，里面只调用 `docker compose`。用法是脚本后面加一个词，例如 `.\scripts\dev.ps1 up`。命令的用法也写进 `CLAUDE.md`。
 
-| 命令 | 作用 | 对应的 `docker compose` 命令 |
-|---|---|---|
-| `up` | 启动网站和模拟器，写入虚构数据 | `docker compose up -d`，再运行写入数据的程序 |
-| `down` | 全部停止 | `docker compose --profile "*" down` |
-| `logs` | 查看运行记录 | `docker compose logs -f` |
-| `reset` | 清空数据，重新写入虚构数据 | 搭建时补 |
-| `test` | 运行代码级测试，结束后重新写入虚构数据 | 搭建时补 |
-| `e2e` | 按线上方式构建镜像，运行自动 E2E，结束后重新写入虚构数据 | 搭建时补 |
-| `check` | 格式和类型检查 | 搭建时补 |
-| `prod` | 按线上方式构建并在本地运行 | 搭建时补 |
+| 命令 | 作用 |
+|---|---|
+| `up` | 启动网站和开发用模拟器，写入虚构数据 |
+| `down` | 全部停止，包括测试用模拟器 |
+| `logs` | 查看运行记录 |
+| `reset` | 清空开发用模拟器，重新写入虚构数据 |
+| `test` | 运行全部代码级测试，显示覆盖率 |
+| `test <文件或目录>` | 只运行相关的代码级测试 |
+| `e2e` | 按线上方式构建镜像，运行全部自动 E2E，含截图对比 |
+| `e2e <feature>` | 同上，只运行一个功能，如 `e2e collection` |
+| `e2e-update <feature>` | 更新一个功能的标准截图。什么时候可以更新，见 [testing.md](testing.md) |
+| `ac` | 检查有没有漏测的验收条件 |
+| `check` | 检查格式、类型、三种语言的翻译是否齐全 |
+| `prod` | 按线上方式构建并在本地运行，连接开发用模拟器 |
 
-- 表中的 `docker compose` 命令是设计稿，还没有实际运行过。搭建后换成确认过的完整命令，在 Mac 上可以照着运行；需要时再补 Mac 版脚本。
-- 测试失败时，`test` 和 `e2e` 也要重新写入虚构数据，并如实返回失败。
+- 命令名是初稿，搭建时可以调整。对应的 `docker compose` 命令在搭建并实际运行过之后写进来，在 Mac 上可以照着运行；需要时再补 Mac 版脚本。
+- 有一项没通过时，命令要如实返回失败。
+- E2E 的测试代码、标准截图和失败时的记录放在挂载的文件夹里，容器关闭后仍能查看。
+
+### 创建 PR 前
+
+AI 依次运行 `check`、`test`、`ac`、`e2e`，有一项没通过就不创建 PR。能否构建由 `e2e` 开头的构建步骤确认，不用另外运行。写代码时也可以随时单独运行 `check`。
+
+### PR 上自动运行
+
+- 只运行全部代码级测试，使用同一个 `compose.yaml` 里的“代码级测试”容器，它会带起测试用模拟器，因此 module 级测试也能运行。
+- 不需要开发用模拟器、`.env` 或任何密钥。
+- `check`、`ac` 和 E2E 不在 PR 上运行。
 
 ## 与线上相同的镜像
 
@@ -104,15 +139,15 @@ bookshelf/
 
 变量名是初稿，搭建时可以调整：
 
-| 变量 | 作用 | 本地的值 |
-|---|---|---|
-| `APP_ENV` | 当前环境：`local`、`test`、`production`。没写就拒绝启动 | `local` |
-| `MOCK_LOGIN` | 是否启用模拟登录，默认关闭 | `true` |
-| `GOOGLE_CLOUD_PROJECT` | GCP 项目 ID | 虚构的 ID |
-| `FIRESTORE_DATABASE` | 数据库名 | `(default)` |
-| `FIRESTORE_EMULATOR_HOST` | 模拟器地址，设置后 Python 客户端自动连接模拟器，不需要密钥 | 模拟器容器的地址 |
-| `IAP_AUDIENCE` | 验证 IAP 签名时核对的服务标识 | 不设置 |
-| `PORT` | 网站监听的端口，线上由 Cloud Run 设置 | 搭建时定 |
+| 变量 | 作用 | 本地的值（开发） | 本地的值（自动测试） |
+|---|---|---|---|
+| `APP_ENV` | 当前环境：`local`、`test`、`production`。没写就拒绝启动 | `local` | `local` |
+| `MOCK_LOGIN` | 是否启用模拟登录，默认关闭 | `true` | `true` |
+| `GOOGLE_CLOUD_PROJECT` | GCP 项目 ID | 开发用的虚构 ID | 测试用的虚构 ID |
+| `FIRESTORE_DATABASE` | 数据库名 | `(default)` | `(default)` |
+| `FIRESTORE_EMULATOR_HOST` | 模拟器地址，设置后 Python 客户端自动连接模拟器，不需要密钥 | 开发用模拟器 | 测试用模拟器 |
+| `IAP_AUDIENCE` | 验证 IAP 签名时核对的服务标识 | 不设置 | 不设置 |
+| `PORT` | 网站监听的端口，线上由 Cloud Run 设置 | 搭建时定 | 搭建时定 |
 
 ### 启动时的检查
 
@@ -123,6 +158,8 @@ bookshelf/
 | `local` | 只能是模拟器 | 必须有 | 可以打开 |
 | `test` | 只能是测试数据库 | 不能有 | 不能打开 |
 | `production` | 只能是默认数据库 | 不能有 | 不能打开 |
+
+`test` 指线上的测试环境。本地运行自动测试时，`APP_ENV` 仍是 `local`。
 
 测试数据库的名字在创建时确定。
 
@@ -138,8 +175,8 @@ bookshelf/
 ## 搭建时要确认的事
 
 - 使用的镜像：Python、Node.js、uv、Playwright、Google Cloud CLI（含模拟器）。使用前列出名称、来源和理由，得到用户同意。
-- 模拟器镜像的固定版本标签。Google 会自动清理一年以上的旧版本，所以要定期更新。
-- Playwright 镜像的版本必须与测试代码使用的 Playwright 版本一致。
+- 模拟器镜像：计划使用 Google Cloud CLI 官方镜像的 `<版本>-emulators` 标签，固定版本。Google 会自动清理一年以上的旧版本，所以要定期更新。
+- 模拟器需要的 Java：592.0.0 起要求 Java 25 以上，官方镜像的构建文件安装的正是 Java 25，所以不受影响。模拟器说明页仍写着 Java 21，是旧内容。选定版本后，实际启动一次确认。
 - 挂载 Windows 文件夹时，Vite 的自动重新构建和后端的自动重启是否都能正常工作。查到的文档没有写明 `vite build --watch` 如何设置定时检查。
 - 只开放给 `127.0.0.1` 的端口，其他设备是否真的访问不到。Docker 说明 28.0.0 之前的版本在这方面有漏洞，版本较旧时先升级。
 
@@ -147,7 +184,7 @@ bookshelf/
 
 2026-12-30 至 2027-01-02 查阅：
 
-- Firestore：[模拟器](https://docs.cloud.google.com/firestore/docs/emulator)、[启动参数](https://docs.cloud.google.com/sdk/gcloud/reference/emulators/firestore/start)、[Google Cloud CLI 镜像](https://github.com/GoogleCloudPlatform/cloud-sdk-docker)、[Python 客户端](https://github.com/googleapis/python-firestore)
+- Firestore：[模拟器](https://docs.cloud.google.com/firestore/docs/emulator)、[启动参数](https://docs.cloud.google.com/sdk/gcloud/reference/emulators/firestore/start)、[Google Cloud CLI 镜像](https://github.com/GoogleCloudPlatform/cloud-sdk-docker)、[镜像的构建文件](https://github.com/GoogleCloudPlatform/cloud-sdk-docker/blob/master/emulators/Dockerfile)、[Google Cloud CLI 更新记录](https://docs.cloud.google.com/sdk/docs/release-notes)、[Firebase 的模拟器说明](https://firebase.google.com/docs/emulator-suite/connect_firestore)、[Python 客户端](https://github.com/googleapis/python-firestore)
 - Docker：[WSL 2 建议](https://docs.docker.com/desktop/features/wsl/best-practices/)、[端口](https://docs.docker.com/engine/network/port-publishing/)、[profiles](https://docs.docker.com/compose/how-tos/profiles/)、[存储](https://docs.docker.com/engine/storage/volumes/)
 - 前端：[Vite 开发服务器选项](https://vite.dev/config/server-options)、[Vite 构建](https://vite.dev/guide/build)、[Node.js 版本计划](https://github.com/nodejs/release)
 - 后端：[FastAPI 提供前端页面](https://fastapi.tiangolo.com/tutorial/frontend/)、[Uvicorn 设置](https://uvicorn.dev/settings/)、[watchfiles](https://watchfiles.helpmanual.io/api/watch/)、[Python 版本](https://devguide.python.org/versions/)、[uv 与 Docker](https://docs.astral.sh/uv/guides/integration/docker/)
