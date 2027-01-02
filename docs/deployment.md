@@ -3,6 +3,7 @@
 状态：设计完成，还没有创建任何云资源。资源名、命令和变量名是初稿，搭建时验证。
 
 - 系统结构见 [architecture.md](architecture.md)，数据怎么存见 [data-model.md](data-model.md)，测试见 [testing.md](testing.md)。
+- 有哪些云资源、权限怎么分、Terraform 怎么组织，见 [infrastructure.md](infrastructure.md)。本文件写怎样发布、退回、备份和第一次上线。
 - 邮箱等关键信息怎么填，见 [填值手册](runbooks/secrets.md)。
 - 标记：**【实测】** 表示官方文档没写清楚，搭建时试了才能确定。
 
@@ -39,6 +40,8 @@ main ──→ 构建一次镜像 ──→ 自动部署到测试环境
 | 备份 | 现在不做定时备份。只在升级数据结构前克隆一份，确认没问题后删除 |
 | 费用 | 设每月预算提醒，另给 Cloud Run 设花费上限。金额不写在这里 |
 | 依赖更新 | Dependabot 每月提一次，安全漏洞随时提 |
+| 测试环境谁能登录 | 平时只有管理员，给别人看时临时放行，看完收回 |
+| 项目外的留底 | 每月在网站里导出一次 JSON |
 
 ### 按常见做法替用户定的
 
@@ -47,117 +50,31 @@ main ──→ 构建一次镜像 ──→ 自动部署到测试环境
 | 地区 | 全部用东京 `asia-northeast1` | 离使用者近。Firestore 的地区建好后不能改 |
 | Cloud Run 规格 | 1 vCPU、512 MiB，并发数用默认的 80，按请求计费 | 几个人用足够，不够时改一个数字 |
 | 最大实例数 | 正式 2，测试 1 | 限制程序失控时的费用 |
-| GitHub 登录 GCP | 直接授权给 GitHub 的身份，不另建部署用的服务账号 | google-github-actions 的推荐做法，少一层权限 |
+| GitHub 登录 GCP | 测试、正式各用一个部署账号，GitHub 临时借用，不保存密钥 | Google 写明 Cloud Run 不支持直接授权，见 [infrastructure.md](infrastructure.md#按最小权限核对的结果) |
 | 现成的 Action | 只用两个，固定到提交编号 | 别人的代码越少越安全 |
 | 只改文档的合并 | 不构建、不部署 | 不用为改文档去批准上线 |
 | 出错提醒 | 只对正式环境的错误日志发邮件，最多每小时一封 | 免费，不会刷屏 |
 | 日志保留 | 默认的 30 天 | 不另收费 |
 | 旧镜像 | 保留最近 10 个，其余满 30 天删除 | 够退回用，存储费很少 |
 
-## 云资源
+## 云资源、权限和 Terraform 结构
 
-| 资源 | 测试 | 正式 |
-|---|---|---|
-| Cloud Run 服务 | `bookshelf-test` | `bookshelf-prod` |
-| Cloud Run 作业（运行升级脚本） | `bookshelf-test-maint` | `bookshelf-prod-maint` |
-| Firestore 数据库，标准版 | `bookshelf-test` | `(default)`，有免费额度 |
-| 运行用的服务账号 | `bookshelf-test-run` | `bookshelf-prod-run` |
-| Secret（管理员邮箱） | `bookshelf-test-admin-email` | `bookshelf-prod-admin-email` |
+见 [infrastructure.md](infrastructure.md)：[资源总表](infrastructure.md#资源总表)、[程序需要的设置](infrastructure.md#程序需要的设置)、[数据库的一次性设置](infrastructure.md#数据库的一次性设置)、[权限](infrastructure.md#身份和权限)、[GitHub 怎样登录](infrastructure.md#github-怎样登录)、[Terraform 的组织方式](infrastructure.md#terraform)。
 
-两套环境共用：
+## 运行 Terraform
 
-- 镜像仓库 `bookshelf`（Artifact Registry，Docker 格式）
-- Workload Identity 池 `github` 和提供方 `bookshelf`
-- 存放 Terraform 状态的私有存储桶
-- IAP 的 OAuth 设置
-
-命名规则：`bookshelf-<test 或 prod>-<用途>`。程序里的环境名仍是 `test` 和 `production`。两个数据库都打开删除保护。
-
-### 程序需要的设置
-
-| 变量 | 测试 | 正式 | 从哪里来 |
-|---|---|---|---|
-| `APP_ENV` | `test` | `production` | Terraform |
-| `GOOGLE_CLOUD_PROJECT` | 项目 ID | 项目 ID | Terraform 运行时自动取得 |
-| `FIRESTORE_DATABASE` | `bookshelf-test` | `(default)` | Terraform |
-| `IAP_AUDIENCE` | 见下 | 见下 | Terraform 用项目编号拼出 |
-| `ADMIN_EMAIL` | 管理员邮箱 | 管理员邮箱 | Secret Manager |
-
-- `IAP_AUDIENCE` 的格式是 `/projects/<项目编号>/locations/asia-northeast1/services/<服务名>`。
-- `MOCK_LOGIN` 和 `FIRESTORE_EMULATOR_HOST` 在线上不设置。
-- 新版程序需要新设置时，先运行 Terraform，再合并代码。
-
-## Terraform
-
-### 为什么分成两层
-
-Terraform 可以只建 Secret 而不写值。但 Cloud Run 启动时取不到值就起不来，所以中间要留出填值的一步：
-
-```
-infra/
-├─ base/   # 第一层：启用 API、数据库、服务账号、空的 Secret、镜像仓库、GitHub 登录
-└─ app/    # 第二层：Cloud Run 服务和作业、IAP 开关、出错提醒
-```
-
-顺序：运行 `base` → 用户按手册填值 → 运行 `app`。两层的状态分开存放。
-
-### 仓库里不出现关键信息
-
-| 信息 | 放在哪里 |
-|---|---|
-| 项目 ID | 不写进代码。Terraform 从 Cloud Shell 的 `GOOGLE_CLOUD_PROJECT` 取得 |
-| 状态存储桶的名字 | 代码里留空，初始化时用 `-backend-config` 传入 |
-| 管理员邮箱 | Secret Manager。代码里只有 Secret 的名字 |
-| 有权登录的邮箱名单 | 只在 IAP 里，不由 Terraform 管理，也就不会被它改掉 |
-| OAuth 客户端密钥 | 只在 IAP 里，不进代码和状态 |
-| 收提醒的邮箱 | 在控制台建好通知渠道，Terraform 按名称引用 |
-| 预算、付款账号 | 只在控制台设置 |
-
-- Terraform **不读取** Secret 的值，所以值不会进入状态文件。
-- 状态文件里仍有项目 ID 等信息，所以存储桶不公开，打开版本记录，只有用户能访问。
-- `.gitignore` 加上 `.terraform/`、`*.tfstate*`、`*.tfvars`、`*.tfplan`。`.terraform.lock.hcl` 要提交，它用来固定插件版本。
-- `plan` 的输出含项目 ID，不贴进 PR。
-
-### 怎样运行
+第一次搭建和以后改云上的设置，都由用户在 Cloud Shell 里运行。
 
 - 按官方步骤在 Cloud Shell 里安装 Terraform，版本在代码里写明。装在个人目录里，下次还在；个人目录 120 天不用会被清空，重装即可，没有需要另存的文件。
 - 每次先 `plan` 看差异，再 `apply`。出现“删除”或“替换”数据库时必须停下。
-- 镜像和流量由部署流程管理，Terraform 忽略这两项，不会把网站改回旧版。
-- 数据库另设 `deletion_policy = "PREVENT"`：Terraform 一旦要删除数据库，就直接报错停止。
+
+改设置的顺序：
+
+1. 要改 `base` 层时先运行它。它会同时改两套环境。
+2. 切换到 `test`，运行 `app`，用 iPhone 确认测试环境。
+3. 切换到 `prod`，运行 `app`，再确认正式环境。
 
 没有选 `gcloud` 脚本和手动操作：脚本不能先看差异，手动操作难以保证两套环境一致，也难重建。
-
-## 权限
-
-### 能不能限制到某个数据库
-
-**能。** Firestore 支持用 IAM 条件把权限限定在一个数据库。程序通过客户端库访问，条件会生效；官方说明它不限制在控制台里查看，但只有用户能进控制台。
-
-| 身份 | 能做什么 |
-|---|---|
-| `bookshelf-test-run` | 只读写数据库 `bookshelf-test`；只读测试的 Secret |
-| `bookshelf-prod-run` | 只读写数据库 `(default)`；只读正式的 Secret |
-| GitHub，测试环境的任务 | 推送镜像；更新测试的服务和作业 |
-| GitHub，正式环境的任务 | 读镜像；查看测试服务；更新正式的服务 |
-| 用户 | 项目所有者 |
-
-- 数据库权限是 `roles/datastore.user` 加条件 `resource.name == "projects/<项目>/databases/<数据库>"`，不能删除数据库。
-- GitHub 部署时用 `roles/run.developer`，只授予对应的服务，另需在对应的运行服务账号上有 `roles/iam.serviceAccountUser`。它不能直接读数据库，也不能改 IAP 名单。
-- 能部署程序，就等于能间接以程序的身份读数据，所以上正式必须由人批准。
-- 不使用权限很大的默认服务账号。
-- 搭建后要试一次：测试环境的身份读正式数据库，必须被拒绝。**【实测】**
-
-### GitHub 怎样登录 GCP
-
-使用 Workload Identity Federation，不保存长期密钥。必须全部符合才能登录：
-
-- 仓库和所有者的**数字编号**都是本项目的。名字可能被别人重新注册，编号不会
-- 分支是 `main`
-- 由 `push` 触发，即合并之后；PR 触发的一律拒绝
-
-再按 GitHub 的“环境”分权限：只有进入 `production` 环境的任务才有正式环境的权限，而进入这个环境必须先由用户批准。因此批准之前，GitHub 上没有任何任务能碰到正式环境。
-
-直接授权得到的登录凭证最长 10 分钟有效，所以先构建、再登录、再推送部署。如果某一步不支持直接授权，改为通过一个部署用的服务账号。**【实测】**
 
 ## GitHub Actions
 
@@ -188,7 +105,7 @@ infra/
 
 ### 防止外部人员接触部署权限
 
-- 别人的 PR 从自己的副本提交，拿不到密钥，也不符合上面的登录条件。
+- 别人的 PR 从自己的副本提交，拿不到密钥，也不符合[登录条件](infrastructure.md#github-怎样登录)。
 - 不使用 `pull_request_target`，它会让外来代码以本仓库的权限运行。
 - 所有外部人员的 PR 都要用户点同意才会运行测试。
 - `main` 只能通过 PR 修改，代码级测试必须通过，禁止强制推送和删除。不要求他人审核，因为只有一个人。
@@ -212,11 +129,11 @@ infra/
 
 ### 开启
 
-1. Terraform 在两个服务上打开 IAP，并允许 IAP 调用服务。
-2. 个人项目第一次要由用户在控制台设置：同意画面的用户类型选 **External**，再让 IAP 自动生成 OAuth 客户端。不要选 Personal，它只允许创建者自己登录，而且选了不能改。
-3. 把应用发布为“正式”（In production）。IAP 只取得邮箱等基本信息，按文档不需要审核，也不显示警告。**【实测】**
+1. 个人项目第一次要**先**由用户在控制台设置：同意画面的用户类型选 **External**，再让 IAP 自动生成 OAuth 客户端。Terraform 不能创建它。不要选 Personal，它只允许创建者自己登录，而且选了不能改。
+2. 把应用发布为“正式”（In production）。IAP 只取得邮箱等基本信息，按文档不需要审核，也不显示警告。**【实测】**
+3. Terraform 在两个服务上打开 IAP，并允许 IAP 调用服务。
 
-- Terraform 第一次打开 IAP 可能提示要先去控制台设置；如果失败，先在控制台打开，再运行一次 Terraform。**【实测】**
+- 还没有 Cloud Run 服务时，控制台能不能先完成第 1 步：**【实测】**。不能的话，先运行 Terraform 建服务，在控制台给测试服务打开 IAP 并完成设置，再运行一次 Terraform。
 - 两个服务能否共用一个 OAuth 客户端：文档写了可以在项目一级设置。不行就各生成一个。**【实测】**
 
 ### 给新账号放行
@@ -235,7 +152,7 @@ gcloud iap web add-iam-policy-binding \
 
 几分钟内生效。收回时把 `add` 换成 `remove`。网站里停用或到期后立刻不能用，IAP 里可以以后再清理。
 
-- 测试环境的 IAP 只放行管理员。
+- 测试环境平时只放行管理员。要给别人看时，把命令里的服务名换成 `bookshelf-test` 临时放行，并在测试网站里加账号；看完后 IAP 收回，网站里停用。里面只放虚构数据。
 - 考虑过让所有 Google 账号都通过 IAP，只由网站判断：能省一步，但少一层保护，没有采用。
 - 也没有让网站自动改 IAP 名单：那样网站要有修改登录权限的权力，出漏洞时危险更大。
 
@@ -243,7 +160,7 @@ gcloud iap web add-iam-policy-binding \
 
 IAP 的登录跟着浏览器里的 Google 登录走：没有退出 Google 就一直有效，文档没有给出固定天数。不另设重新登录的时间。iPhone 上的 Chrome 实际多久要重新登录：**【实测】**。
 
-登录失效时，页面里的后台请求会得到 401。前端的请求要带 `X-Requested-With: XMLHttpRequest`，收到 401 后刷新页面重新登录，并尽量不丢正在填写的内容。
+登录失效时，页面里的后台请求会得到 401。前端的请求要带 `X-Requested-With: XMLHttpRequest`，收到 401 后保留已填的内容，显示“重新登录”按钮；用户点击后在新窗口登录，再回来继续。不刷新页面，否则填的内容会丢。
 
 ## 网址
 
@@ -282,8 +199,9 @@ IAP 的登录跟着浏览器里的 Google 登录走：没有退出 Google 就一
 | 同上，**超过 1 小时**才发现 | **不能** |
 | 误删整个数据库 | 有删除保护，要先手动关闭才删得掉 |
 | 升级数据结构失败 | 能，用升级前克隆的那份 |
+| 整个项目没了 | 只剩导出的 JSON，见 [从零重建](infrastructure.md#从零重建) |
 
-用户可以随时在网站里导出 JSON 自己保存。第 1 阶段没有导入功能，它只能保住内容，不能一键恢复。
+用户每月在网站里导出一次 JSON，存到项目以外的地方，如自己的电脑或网盘。整个项目没了的时候，克隆也会一起消失，只剩这份。第 1 阶段没有导入功能，它只能保住内容，恢复时要另写导入程序。每人只能导出自己的书架。
 
 以后想要更多保护时，改几行 Terraform 就能打开，不影响已有数据。按 50 MB 数据估算，三项全开每月约 0.05 美元：7 天内恢复到任意一分钟、每天备份、每周备份（最多保留 14 周）。
 
@@ -360,20 +278,6 @@ gcloud run services update-traffic bookshelf-prod \
 
 升级脚本放在同一个镜像里，由 Cloud Run 作业运行，使用对应环境的身份。这样用户的电脑不用连接正式数据库。
 
-## 数据库的一次性设置
-
-都写在 Terraform 的 `base` 层，对两个数据库各做一次：
-
-- [ ] `items` 的 `purgeAt`：打开到期删除，关闭自动索引
-- [ ] `sets` 的 `purgeAt`：打开到期删除，关闭自动索引
-- [ ] `items` 的 `values`：关闭自动索引
-- [ ] `items` 的 `aliases`：关闭自动索引
-- [ ] `catalog` 的全部内容（`*`）：关闭自动索引
-
-`sets` 的 `purgeAt` 在数据设计里只要求打开到期删除；这里顺便关闭索引，因为不会用它查询。到期删除开启后可能要十分钟以上才生效。不需要复合索引。
-
-全新数据库的版本号和管理员账号，由后端设计负责：管理员第一次登录时在网页上确认一次。部署方面只提供 `ADMIN_EMAIL`，不另外运行脚本。
-
 ## 旧镜像清理
 
 在 Artifact Registry 设清理规则：满 30 天的删除，但最近 10 个始终保留。由 Google 在后台执行，约一天内生效。第一次先用试运行模式，确认不会误删再打开。
@@ -440,13 +344,13 @@ Firestore 的东京价格与 [architecture.md](architecture.md) 里写的默认�
 
 ### 一、准备 GCP（用户，约做一次）
 
-1. 用个人 Google 账号新建项目，绑定付款方式。项目 ID 不要含姓名。
-2. 设置预算提醒和 Cloud Run 花费上限。启用 Cloud Run 之前如果选不到它，放到第 6 步之后做。
-3. 在 Cloud Shell 安装 Terraform，取得仓库代码，建状态存储桶。
+1. 先做好[管理账号的安全设置](infrastructure.md#管理账号的安全)，再用个人 Google 账号新建项目，绑定付款方式。项目 ID 不要含姓名。
+2. 设置预算提醒和 Cloud Run 花费上限。启用 Cloud Run 之前如果选不到它，放到第 7 步之后做。
+3. 在 Cloud Shell 安装 Terraform，取得仓库代码，启用最先要用的两个 API（见[清单](infrastructure.md#要启用的-api)），建状态存储桶。
 4. 运行 `infra/base`。
 5. 按[填值手册](runbooks/secrets.md)填管理员邮箱；在控制台建收提醒的通知渠道。
-6. 运行 `infra/app`。这时网站还是一个占位页面。
-7. 设置 IAP 的同意画面和 OAuth 客户端，给自己放行两个服务。
+6. 设置 IAP 的同意画面和 OAuth 客户端。
+7. 运行 `infra/app`，先 `test` 后 `prod`。这时网站还是占位页面。给自己放行两个服务。
 8. 确认：自己能看到占位页面，没放行的账号看不到。
 
 ### 二、准备 GitHub（用户）
@@ -458,9 +362,9 @@ Firestore 的东京价格与 [architecture.md](architecture.md) 里写的默认�
 
 11. 用户合并部署流程的 PR。
 12. 自动：构建镜像，部署到测试环境。
-13. 用户登录测试环境，在网页上确认初始化，然后做第一次的检查：
+13. 用户登录测试环境，在网页上确认初始化（写入版本号和管理员账号，不用另外运行脚本），然后做第一次的检查：
     - 没放行的账号进不去
-    - 数据库的一次性设置都已生效
+    - [数据库的一次性设置](infrastructure.md#数据库的一次性设置)都已生效
     - 测试环境的身份读不到正式数据库
     - 各功能在 iPhone 上正常；第一次打开要等几秒
 14. 用户在 GitHub 上批准。
@@ -473,13 +377,13 @@ Firestore 的东京价格与 [architecture.md](architecture.md) 里写的默认�
 
 ## 搭建时实测的清单
 
+权限和 Terraform 相关的在 [infrastructure.md](infrastructure.md#搭建时实测的清单)。
+
 - 第一次打开的等待时间；iPhone 上的 Chrome 多久要重新登录
-- GitHub 直接授权能否完成推送镜像、部署、更新作业
 - 部署新镜像后，IAP 开关和 Secret 设置是否保持不变
-- Terraform 首次打开 IAP 是否需要先去控制台；两个服务能否共用 OAuth 客户端
+- 还没有服务时，能否先在控制台设好 OAuth 客户端；两个服务能否共用 OAuth 客户端
 - OAuth 应用发布后，其他账号登录是否显示警告
 - 占位镜像能否通过启动检查
-- 测试身份访问正式数据库会被拒绝
 - 花费上限是否把免费额度内的用量也算进去，平时会不会误触发
 - 恢复后的默认数据库是否仍有免费额度、到期删除设置是否保留
 
